@@ -67,6 +67,9 @@ def init_db():
         if con.execute("SELECT COUNT(*) FROM products").fetchone()[0] == 0:
             con.executemany("INSERT INTO products(name,category,price,image) VALUES(?,?,?,?)", SAMPLE_PRODUCTS)
 
+# Initialize database when loaded by Gunicorn or run directly.
+init_db()
+
 @app.context_processor
 def inject_config():
     return {"shop_name": "Vajra Super Market"}
