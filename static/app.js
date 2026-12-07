@@ -236,7 +236,10 @@ async function refreshOrderTracking() {
  }
 }
 
-document.getElementById('track-form').addEventListener('submit', async e => {
+const guestTrackForm = document.getElementById('track-form');
+
+if (guestTrackForm) {
+guestTrackForm.addEventListener('submit', async e => {
  e.preventDefault();
 
  const form = new FormData(e.target);
@@ -253,3 +256,67 @@ document.getElementById('track-form').addEventListener('submit', async e => {
 
  trackingTimer = setInterval(refreshOrderTracking, 5000);
 });
+}
+
+
+// VAJRA AUTOMATIC CUSTOMER ORDER TRACKING
+(function () {
+ const banner = document.getElementById('customer-order-banner');
+ const list = document.getElementById('customer-orders-list');
+ if (!banner || !list) return;
+
+ let busy = false;
+
+ async function loadCustomerOrders() {
+  if (busy) return;
+  busy = true;
+
+  try {
+   const response = await fetch('/customer/orders', {cache: 'no-store'});
+   if (response.status === 401) {
+    banner.hidden = true;
+    return;
+   }
+
+   const data = await response.json();
+   if (!response.ok) throw new Error(data.error || 'Could not load orders.');
+
+   list.replaceChildren();
+
+   if (!data.orders.length) {
+    banner.hidden = true;
+    return;
+   }
+
+   banner.hidden = false;
+
+   data.orders.slice(0, 5).forEach(order => {
+    const card = document.createElement('div');
+    card.className = 'customer-order-card';
+
+    const heading = document.createElement('h3');
+    heading.textContent = 'Order #' + order.id + ' — ' + order.status;
+
+    const total = document.createElement('p');
+    total.textContent = 'Total: ₹' + Number(order.total).toFixed(2);
+
+    const payment = document.createElement('p');
+    payment.textContent = 'Payment: ' + order.payment_method +
+      ' — ' + order.payment_status;
+
+    const date = document.createElement('p');
+    date.textContent = 'Order date: ' + order.created_at;
+
+    card.append(heading, total, payment, date);
+    list.appendChild(card);
+   });
+  } catch (error) {
+   console.log('Customer order updates will retry.');
+  } finally {
+   busy = false;
+  }
+ }
+
+ loadCustomerOrders();
+ setInterval(loadCustomerOrders, 5000);
+})();

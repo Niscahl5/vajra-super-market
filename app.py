@@ -49,6 +49,14 @@ def init_db():
             phone TEXT NOT NULL, address TEXT NOT NULL, items TEXT NOT NULL,
             total REAL NOT NULL, status TEXT DEFAULT 'New',
             created_at TEXT DEFAULT CURRENT_TIMESTAMP)""")
+        con.execute("""CREATE TABLE IF NOT EXISTS customers(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            phone TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )""")
+
         # Stock management migration
         product_columns = [r["name"] for r in con.execute("PRAGMA table_info(products)")]
         if "stock" not in product_columns:
@@ -63,6 +71,8 @@ def init_db():
             con.execute("ALTER TABLE orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'COD'")
         if "payment_status" not in order_columns:
             con.execute("ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'Pending'")
+        if "customer_id" not in order_columns:
+            con.execute("ALTER TABLE orders ADD COLUMN customer_id INTEGER")
 
         if con.execute("SELECT COUNT(*) FROM products").fetchone()[0] == 0:
             con.executemany("INSERT INTO products(name,category,price,image) VALUES(?,?,?,?)", SAMPLE_PRODUCTS)
@@ -74,6 +84,129 @@ init_db()
 def inject_config():
     return {"shop_name": "Vajra Super Market"}
 
+
+def customer_required():
+    return session.get("customer_id") is not None
+
+
+@app.route("/customer/register", methods=["GET", "POST"])
+def customer_register():
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        phone = "".join(c for c in request.form.get("phone", "") if c.isdigit())
+        password = request.form.get("password", "")
+
+        if not name or len(phone) != 10 or not phone.startswith(("6", "7", "8", "9")):
+            flash("Enter a valid 10-digit Indian mobile number.")
+        elif len(password) < 8:
+            flash("Password must contain at least 8 characters.")
+        else:
+            try:
+                with db() as con:
+                    con.execute(
+                        "INSERT INTO customers(name, phone, password_hash) VALUES(?,?,?)",
+                        (name, phone, generate_password_hash(password))
+                    )
+                flash("Registration successful. Please log in.")
+                return redirect(url_for("customer_login"))
+            except sqlite3.IntegrityError:
+                flash("This phone number is already registered.")
+
+    return render_template("customer_register.html")
+
+
+@app.route("/customer/login", methods=["GET", "POST"])
+def customer_login():
+    if request.method == "POST":
+        phone = "".join(c for c in request.form.get("phone", "") if c.isdigit())
+        password = request.form.get("password", "")
+
+        with db() as con:
+            customer = con.execute(
+                "SELECT * FROM customers WHERE phone=?", (phone,)
+            ).fetchone()
+
+        if customer and check_password_hash(customer["password_hash"], password):
+            session["customer_id"] = customer["id"]
+            session["customer_name"] = customer["name"]
+            session["customer_phone"] = customer["phone"]
+            flash("Welcome back!")
+            return redirect(url_for("home"))
+
+        flash("Incorrect phone number or password.")
+
+    return render_template("customer_login.html")
+
+
+@app.route("/customer/change-password", methods=["GET", "POST"])
+def customer_change_password():
+    customer_id = session.get("customer_id")
+    if not customer_id:
+        flash("Please log in to change your password.")
+        return redirect(url_for("customer_login"))
+
+    if request.method == "POST":
+        current = request.form.get("current_password", "")
+        new = request.form.get("new_password", "")
+        confirm = request.form.get("confirm_password", "")
+
+        with db() as con:
+            customer = con.execute(
+                "SELECT password_hash FROM customers WHERE id=?",
+                (customer_id,)
+            ).fetchone()
+
+            if not customer:
+                session.clear()
+                flash("Please log in again.")
+                return redirect(url_for("customer_login"))
+
+            if not check_password_hash(customer["password_hash"], current):
+                flash("Current password is incorrect.")
+            elif len(new) < 8:
+                flash("New password must contain at least 8 characters.")
+            elif new != confirm:
+                flash("New passwords do not match.")
+            else:
+                con.execute(
+                    "UPDATE customers SET password_hash=? WHERE id=?",
+                    (generate_password_hash(new), customer_id)
+                )
+                flash("Your password has been changed successfully.")
+                return redirect(url_for("home"))
+
+    return render_template("customer_password.html")
+
+
+@app.route("/customer/logout")
+def customer_logout():
+    session.pop("customer_id", None)
+    session.pop("customer_name", None)
+    session.pop("customer_phone", None)
+    flash("You have logged out.")
+    return redirect(url_for("home"))
+
+
+@app.route("/customer/orders")
+def customer_orders():
+    customer_id = session.get("customer_id")
+    if not customer_id:
+        return jsonify(ok=False, error="Please log in."), 401
+
+    with db() as con:
+        rows = con.execute(
+            """SELECT id, customer, total, status, payment_method,
+                      payment_status, created_at
+               FROM orders
+               WHERE customer_id=?
+               ORDER BY id DESC
+               LIMIT 20""",
+            (customer_id,)
+        ).fetchall()
+
+    return jsonify(ok=True, orders=[dict(row) for row in rows])
+
+
 @app.route("/")
 def home():
     with db() as con:
@@ -84,6 +217,24 @@ def home():
 def place_order():
     data = request.get_json(silent=True) or {}
     customer, phone, address = (data.get(k, "").strip() for k in ("customer", "phone", "address"))
+    customer_id = session.get("customer_id")
+
+    if not customer_id:
+        return jsonify(ok=False, error="Please log in to place an order."), 401
+
+    if customer_id:
+        with db() as con:
+            account = con.execute(
+                "SELECT name, phone FROM customers WHERE id=?", (customer_id,)
+            ).fetchone()
+        if account is None:
+            session.pop("customer_id", None)
+            session.pop("customer_name", None)
+            session.pop("customer_phone", None)
+            return jsonify(ok=False, error="Please log in again."), 401
+        customer = account["name"]
+        phone = account["phone"]
+
     items = data.get("items", [])
     payment_method = data.get("payment_method", "COD")
     if payment_method not in ("COD", "UPI"):
@@ -131,9 +282,9 @@ def place_order():
 
         order_text = "\n".join(lines)
         cur = con.execute(
-            """INSERT INTO orders(customer,phone,address,items,total,stock_items,stock_restored,payment_method,payment_status)
-               VALUES(?,?,?,?,?,?,0,?,'Pending')""",
-            (customer, phone, address, order_text, total, json.dumps(stock_items), payment_method)
+            """INSERT INTO orders(customer,phone,address,items,total,stock_items,customer_id,stock_restored,payment_method,payment_status)
+               VALUES(?,?,?,?,?,?,?,0,?,'Pending')""",
+            (customer, phone, address, order_text, total, json.dumps(stock_items), customer_id, payment_method)
         )
         order_id = cur.lastrowid
 

@@ -24,8 +24,24 @@
     <small>DELIVERING TO</small>
     <strong>Your location <span>⌄</span></strong>
   </div>
-  <a class="admin-link" href="/admin">Login</a>
+  <div class="account-links">
+    {% if session.get("customer_id") %}
+      <span>Hi, {{ session.get("customer_name") }}</span>
+      <a href="/customer/change-password">Change Password</a>
+      <a href="/customer/logout">Logout</a>
+    {% else %}
+      <a href="/customer/login">Customer Login</a>
+      <a href="/customer/register">Customer Register</a>
+    {% endif %}
+  </div>
 </header>
+
+{% if session.get("customer_id") %}
+<section id="customer-order-banner" class="delivery-panel" hidden aria-live="polite">
+  <h2>📦 Track Your Order</h2>
+  <div id="customer-orders-list">Checking your orders...</div>
+</section>
+{% endif %}
 
 <main>
   <section class="welcome">
@@ -112,10 +128,15 @@
       <h3>Total: <span id="total">₹0.00</span></h3>
     </div>
 
+    {% if session.get("customer_id") %}
     <form id="checkout" class="delivery-panel">
       <h2>Delivery details</h2>
-      <input name="customer" placeholder="Your name" required>
-      <input name="phone" placeholder="Mobile number" inputmode="tel" required>
+      <input name="customer" placeholder="Your name"
+             value="{{ session.get('customer_name', '') }}"
+             {% if session.get("customer_id") %}readonly{% endif %} required>
+      <input name="phone" placeholder="Mobile number" inputmode="tel"
+             value="{{ session.get('customer_phone', '') }}"
+             {% if session.get("customer_id") %}readonly{% endif %} required>
       <textarea name="address" placeholder="Full delivery address" required></textarea>
 
       <h3>Payment method</h3>
@@ -126,10 +147,19 @@
       <button type="submit">Place order →</button>
       <p id="result" role="status"></p>
     </form>
+    {% else %}
+    <div class="delivery-panel">
+      <h2>Login Required</h2>
+      <p>Please log in or create an account to place your order.</p>
+      <a href="/customer/login">Customer Login</a>
+      <a href="/customer/register">Create Account</a>
+    </div>
+    {% endif %}
   </section>
 </main>
 
 
+{% if not session.get("customer_id") %}
 <section id="track-order" class="delivery-panel">
   <h2>Track My Order</h2>
   <p>Enter your order number and mobile number.</p>
@@ -140,6 +170,7 @@
   </form>
   <div id="tracking-result" role="status"></div>
 </section>
+{% endif %}
 
 <nav class="bottom-nav">
   <a href="#">⌂<span>Home</span></a>

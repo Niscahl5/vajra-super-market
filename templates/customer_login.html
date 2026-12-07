@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/static/style.css?v=3">
+<title>Customer Login | Vajra</title>
+</head>
+<body>
+<main class="login">
+<h1>Welcome Back!</h1>
+<p>Login to Vajra Super Market</p>
+{% with messages=get_flashed_messages() %}
+{% for m in messages %}<p>{{m}}</p>{% endfor %}
+{% endwith %}
+<form method="post">
+<input name="phone" type="tel" placeholder="10-digit mobile number" pattern="[6-9][0-9]{9}" maxlength="10" required>
+<input name="password" type="password" placeholder="Your password" required>
+<button type="submit">Customer Login</button>
+</form>
+<p>New customer? <a href="/customer/register">Create Account</a></p>
+<a href="/">Back to shop</a>
+</main>
+</body>
+</html>
