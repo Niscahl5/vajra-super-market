@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edit Profile | Vajra Super Market</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<style>
+.profile-card{max-width:520px;margin:35px auto;background:white;padding:25px;border:1px solid var(--border);border-radius:17px}
+.profile-card h1{color:var(--purple);font-size:25px}
+.profile-card p{color:var(--muted);font-size:13px}
+.profile-card label{display:block;font-size:13px;font-weight:700;margin:17px 0 7px}
+.profile-card input{width:100%;padding:13px;border:1px solid var(--border);border-radius:9px;font:inherit}
+.profile-card button{width:100%;margin-top:22px;padding:14px;background:var(--purple);color:white;border:0;border-radius:9px;font-weight:800}
+.profile-links{display:flex;justify-content:space-between;margin-top:20px;font-size:13px}
+.profile-links a{color:var(--purple);text-decoration:none;font-weight:700}
+</style>
+</head>
+<body>
+<header class="topbar">
+ <div class="brand-area">
+  <div class="brand-icon">V</div>
+  <div><span class="brand">VAJRA</span><small>SUPER MARKET</small></div>
+ </div>
+ <a class="admin-link" href="/customer/account">My Account</a>
+</header>
+
+<main>
+<section class="profile-card">
+ <p class="eyebrow">PERSONAL INFORMATION</p>
+ <h1>Edit Profile</h1>
+ <p>Update your customer account details.</p>
+
+ {% with messages = get_flashed_messages() %}
+  {% if messages %}
+   {% for message in messages %}
+    <p>{{ message }}</p>
+   {% endfor %}
+  {% endif %}
+ {% endwith %}
+
+ <form method="POST">
+  <label for="name">Full Name</label>
+  <input id="name" name="name" type="text"
+         maxlength="80" value="{{ customer.name }}" required>
+
+  <label for="phone">Mobile Number</label>
+  <input id="phone" name="phone" type="tel"
+         inputmode="numeric" pattern="[6-9][0-9]{9}"
+         maxlength="10" value="{{ customer.phone }}" required>
+
+  <button type="submit">Save Changes</button>
+ </form>
+
+ <div class="profile-links">
+  <a href="/customer/change-password">Change Password</a>
+  <a href="/customer/account">← Back to Account</a>
+ </div>
+</section>
+</main>
+</body>
+</html>

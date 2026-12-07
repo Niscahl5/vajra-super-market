@@ -5,6 +5,22 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 import uuid
 
+import math
+
+# Initial Soraba delivery centre (approximate town reference).
+SORABA_LAT = 14.38140
+SORABA_LON = 75.09440
+DELIVERY_RADIUS_KM = 5.0
+
+def soraba_delivery_distance(lat, lon):
+    earth_radius = 6371.0
+    lat1, lon1 = math.radians(SORABA_LAT), math.radians(SORABA_LON)
+    lat2, lon2 = math.radians(lat), math.radians(lon)
+    dlat, dlon = lat2 - lat1, lon2 - lon1
+    a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    return earth_radius * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
 load_dotenv()
 
 app = Flask(__name__)
@@ -57,6 +73,39 @@ def init_db():
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )""")
 
+        con.execute("""CREATE TABLE IF NOT EXISTS customer_addresses(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            customer_id INTEGER NOT NULL,
+            label TEXT NOT NULL DEFAULT 'Home',
+            recipient_name TEXT NOT NULL,
+            phone TEXT NOT NULL,
+            address_line TEXT NOT NULL,
+            landmark TEXT DEFAULT '',
+            city TEXT NOT NULL,
+            pincode TEXT NOT NULL,
+            latitude REAL,
+            longitude REAL,
+            is_default INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )""")
+
+        # Home page banner management
+        con.execute("""CREATE TABLE IF NOT EXISTS home_banners(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL DEFAULT '',
+            subtitle TEXT DEFAULT '',
+            image TEXT NOT NULL,
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )""")
+
+        # Home page product sections
+        product_columns = [r["name"] for r in con.execute("PRAGMA table_info(products)")]
+        if "featured" not in product_columns:
+            con.execute("ALTER TABLE products ADD COLUMN featured INTEGER NOT NULL DEFAULT 0")
+        if "value_pick" not in product_columns:
+            con.execute("ALTER TABLE products ADD COLUMN value_pick INTEGER NOT NULL DEFAULT 0")
+
         # Stock management migration
         product_columns = [r["name"] for r in con.execute("PRAGMA table_info(products)")]
         if "stock" not in product_columns:
@@ -73,6 +122,11 @@ def init_db():
             con.execute("ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'Pending'")
         if "customer_id" not in order_columns:
             con.execute("ALTER TABLE orders ADD COLUMN customer_id INTEGER")
+
+        if "latitude" not in order_columns:
+            con.execute("ALTER TABLE orders ADD COLUMN latitude REAL")
+        if "longitude" not in order_columns:
+            con.execute("ALTER TABLE orders ADD COLUMN longitude REAL")
 
         if con.execute("SELECT COUNT(*) FROM products").fetchone()[0] == 0:
             con.executemany("INSERT INTO products(name,category,price,image) VALUES(?,?,?,?)", SAMPLE_PRODUCTS)
@@ -138,6 +192,51 @@ def customer_login():
     return render_template("customer_login.html")
 
 
+@app.route("/customer/profile", methods=["GET", "POST"])
+def customer_profile():
+    customer_id = session.get("customer_id")
+    if not customer_id:
+        return redirect(url_for("customer_login"))
+
+    with db() as con:
+        customer = con.execute(
+            "SELECT name, phone FROM customers WHERE id=?",
+            (customer_id,)
+        ).fetchone()
+
+    if not customer:
+        session.clear()
+        return redirect(url_for("customer_login"))
+
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        phone = "".join(
+            c for c in request.form.get("phone", "") if c.isdigit()
+        )
+
+        if not name or len(name) > 80:
+            flash("Enter a valid name (maximum 80 characters).")
+        elif len(phone) != 10 or not phone.startswith(("6", "7", "8", "9")):
+            flash("Enter a valid 10-digit Indian mobile number.")
+        else:
+            try:
+                with db() as con:
+                    con.execute(
+                        "UPDATE customers SET name=?, phone=? WHERE id=?",
+                        (name, phone, customer_id)
+                    )
+
+                session["customer_name"] = name
+                session["customer_phone"] = phone
+                flash("Your profile has been updated successfully.")
+                return redirect(url_for("customer_account"))
+
+            except sqlite3.IntegrityError:
+                flash("This mobile number is already registered.")
+
+    return render_template("customer_profile.html", customer=customer)
+
+
 @app.route("/customer/change-password", methods=["GET", "POST"])
 def customer_change_password():
     customer_id = session.get("customer_id")
@@ -187,6 +286,208 @@ def customer_logout():
     return redirect(url_for("home"))
 
 
+@app.route("/customer/order/<int:oid>/cancel", methods=["POST"])
+def customer_cancel_order(oid):
+    customer_id = session.get("customer_id")
+    if not customer_id:
+        return jsonify(ok=False, error="Please log in."), 401
+
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        order = con.execute(
+            "SELECT * FROM orders WHERE id=? AND customer_id=?",
+            (oid, customer_id)
+        ).fetchone()
+
+        if order is None:
+            return jsonify(ok=False, error="Order not found."), 404
+
+        if order["status"] not in ("New", "Accepted"):
+            return jsonify(
+                ok=False,
+                error="This order can no longer be cancelled. Please contact the shop."
+            ), 400
+
+        if not order["stock_restored"]:
+            try:
+                stock_items = json.loads(order["stock_items"] or "[]")
+                for item in stock_items:
+                    con.execute(
+                        "UPDATE products SET stock=stock+? WHERE id=?",
+                        (int(item["qty"]), int(item["id"]))
+                    )
+            except (ValueError, TypeError, KeyError):
+                return jsonify(ok=False, error="Could not restore order stock."), 500
+
+        con.execute(
+            "UPDATE orders SET status='Cancelled', stock_restored=1 WHERE id=?",
+            (oid,)
+        )
+
+    return jsonify(ok=True, message="Your order has been cancelled.")
+
+
+@app.route("/customer/account")
+def customer_account():
+    if not session.get("customer_id"):
+        return redirect(url_for("customer_login"))
+    return render_template("customer_account.html")
+
+
+
+@app.route("/customer/addresses", methods=["GET", "POST"])
+def customer_addresses():
+    customer_id = session.get("customer_id")
+    if not customer_id:
+        return redirect(url_for("customer_login"))
+
+    if request.method == "POST":
+        address_id = request.form.get("address_id", "").strip()
+        label = request.form.get("label", "Home").strip()[:30] or "Home"
+        recipient = request.form.get("recipient_name", "").strip()
+        phone = "".join(c for c in request.form.get("phone", "") if c.isdigit())
+        address_line = request.form.get("address_line", "").strip()
+        landmark = request.form.get("landmark", "").strip()
+        city = request.form.get("city", "").strip()
+        pincode = request.form.get("pincode", "").strip()
+
+        try:
+            latitude = float(request.form["latitude"]) if request.form.get("latitude") else None
+            longitude = float(request.form["longitude"]) if request.form.get("longitude") else None
+            if latitude is not None and not -90 <= latitude <= 90:
+                raise ValueError
+            if longitude is not None and not -180 <= longitude <= 180:
+                raise ValueError
+            if (latitude is None) != (longitude is None):
+                raise ValueError
+        except (ValueError, TypeError):
+            flash("Invalid GPS location. Please select your location again.")
+            return redirect(url_for("customer_addresses"))
+
+        if not all([recipient, address_line, city, pincode]):
+            flash("Please fill in all required address fields.")
+            return redirect(url_for("customer_addresses"))
+        if len(phone) != 10 or not phone.startswith(("6", "7", "8", "9")):
+            flash("Enter a valid 10-digit mobile number.")
+            return redirect(url_for("customer_addresses"))
+        if not pincode.isdigit() or len(pincode) != 6:
+            flash("Enter a valid 6-digit PIN code.")
+            return redirect(url_for("customer_addresses"))
+
+        with db() as con:
+            if address_id:
+                result = con.execute(
+                    """UPDATE customer_addresses
+                       SET label=?, recipient_name=?, phone=?, address_line=?,
+                           landmark=?, city=?, pincode=?, latitude=?, longitude=?
+                       WHERE id=? AND customer_id=?""",
+                    (label, recipient, phone, address_line, landmark, city,
+                     pincode, latitude, longitude, address_id, customer_id)
+                )
+                if result.rowcount == 0:
+                    flash("Address not found.")
+                else:
+                    flash("Address updated successfully.")
+            else:
+                con.execute(
+                    """INSERT INTO customer_addresses
+                       (customer_id, label, recipient_name, phone, address_line,
+                        landmark, city, pincode, latitude, longitude)
+                       VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                    (customer_id, label, recipient, phone, address_line,
+                     landmark, city, pincode, latitude, longitude)
+                )
+                flash("Address saved successfully.")
+
+        return redirect(url_for("customer_addresses"))
+
+    with db() as con:
+        addresses = con.execute(
+            """SELECT * FROM customer_addresses
+               WHERE customer_id=? ORDER BY is_default DESC, id DESC""",
+            (customer_id,)
+        ).fetchall()
+
+    return render_template("customer_addresses.html", addresses=addresses)
+
+
+@app.route("/customer/address/<int:address_id>/delete", methods=["POST"])
+def customer_delete_address(address_id):
+    customer_id = session.get("customer_id")
+    if not customer_id:
+        return redirect(url_for("customer_login"))
+
+    with db() as con:
+        con.execute(
+            "DELETE FROM customer_addresses WHERE id=? AND customer_id=?",
+            (address_id, customer_id)
+        )
+    flash("Address deleted.")
+    return redirect(url_for("customer_addresses"))
+
+
+@app.route("/customer/address/<int:address_id>/default", methods=["POST"])
+def customer_default_address(address_id):
+    customer_id = session.get("customer_id")
+    if not customer_id:
+        return redirect(url_for("customer_login"))
+
+    with db() as con:
+        exists = con.execute(
+            "SELECT id FROM customer_addresses WHERE id=? AND customer_id=?",
+            (address_id, customer_id)
+        ).fetchone()
+        if exists:
+            con.execute(
+                "UPDATE customer_addresses SET is_default=0 WHERE customer_id=?",
+                (customer_id,)
+            )
+            con.execute(
+                "UPDATE customer_addresses SET is_default=1 WHERE id=? AND customer_id=?",
+                (address_id, customer_id)
+            )
+            flash("Default delivery address updated.")
+        else:
+            flash("Address not found.")
+
+    return redirect(url_for("customer_addresses"))
+
+
+@app.route("/customer/address-list")
+def customer_address_list():
+    customer_id = session.get("customer_id")
+    if not customer_id:
+        return jsonify(ok=False, error="Please log in."), 401
+
+    with db() as con:
+        rows = con.execute(
+            """SELECT id, label, recipient_name, phone, address_line,
+                      landmark, city, pincode, latitude, longitude, is_default
+               FROM customer_addresses
+               WHERE customer_id=?
+               ORDER BY is_default DESC, id DESC""",
+            (customer_id,)
+        ).fetchall()
+
+    return jsonify(ok=True, addresses=[dict(row) for row in rows])
+
+
+@app.route("/customer/my-orders")
+def customer_my_orders():
+    if not session.get("customer_id"):
+        flash("Please log in to view your orders.")
+        return redirect(url_for("customer_login"))
+
+    whatsapp_url = (
+        f"https://wa.me/{SHOP_WHATSAPP}"
+        if SHOP_WHATSAPP else ""
+    )
+    return render_template(
+        "customer_orders.html",
+        whatsapp_url=whatsapp_url
+    )
+
+
 @app.route("/customer/orders")
 def customer_orders():
     customer_id = session.get("customer_id")
@@ -195,8 +496,9 @@ def customer_orders():
 
     with db() as con:
         rows = con.execute(
-            """SELECT id, customer, total, status, payment_method,
-                      payment_status, created_at
+            """SELECT id, customer, phone, address, items, total, status,
+                      payment_method, payment_status, created_at,
+                      latitude, longitude
                FROM orders
                WHERE customer_id=?
                ORDER BY id DESC
@@ -210,30 +512,223 @@ def customer_orders():
 @app.route("/")
 def home():
     with db() as con:
-        products = con.execute("SELECT * FROM products WHERE active=1 ORDER BY category,name").fetchall()
-    return render_template("index.html", products=products)
+        products = con.execute(
+            "SELECT * FROM products WHERE active=1 ORDER BY category,name"
+        ).fetchall()
+
+        banners = con.execute(
+            "SELECT * FROM home_banners WHERE active=1 ORDER BY id DESC"
+        ).fetchall()
+
+        featured_products = con.execute(
+            "SELECT * FROM products WHERE active=1 AND featured=1 ORDER BY name"
+        ).fetchall()
+
+        value_products = con.execute(
+            "SELECT * FROM products WHERE active=1 AND value_pick=1 ORDER BY name"
+        ).fetchall()
+
+    return render_template(
+        "index.html",
+        products=products,
+        banners=banners,
+        featured_products=featured_products,
+        value_products=value_products,
+        active_section="home"
+    )
+
+
+
+@app.route("/categories")
+def categories_page():
+    with db() as con:
+        products = con.execute(
+            "SELECT * FROM products WHERE active=1 ORDER BY category,name"
+        ).fetchall()
+    return render_template("index.html", products=products, active_section="categories")
+
+
+@app.route("/cart")
+def cart_page():
+    with db() as con:
+        products = con.execute(
+            "SELECT * FROM products WHERE active=1 ORDER BY category,name"
+        ).fetchall()
+    return render_template("index.html", products=products, active_section="cart")
+
+
+@app.route("/offers")
+def offers_page():
+    with db() as con:
+        products = con.execute(
+            "SELECT * FROM products WHERE active=1 ORDER BY category,name"
+        ).fetchall()
+    return render_template("index.html", products=products, active_section="offers")
+
+
+
+@app.route("/explore")
+def explore_page():
+    with db() as con:
+        products = con.execute(
+            "SELECT * FROM products WHERE active=1 ORDER BY category,name"
+        ).fetchall()
+    return render_template(
+        "index.html", products=products, active_section="explore"
+    )
+
+
+@app.route("/featured")
+def featured_page():
+    with db() as con:
+        products = con.execute(
+            "SELECT * FROM products WHERE active=1 AND featured=1 ORDER BY name"
+        ).fetchall()
+    return render_template(
+        "index.html", products=products, active_section="featured"
+    )
+
+
+@app.route("/value-picks")
+def value_picks_page():
+    with db() as con:
+        products = con.execute(
+            "SELECT * FROM products WHERE active=1 AND value_pick=1 ORDER BY name"
+        ).fetchall()
+    return render_template(
+        "index.html", products=products, active_section="value_picks"
+    )
+
+
+@app.route("/buy-again")
+def buy_again_page():
+    customer_id = session.get("customer_id")
+    if not customer_id:
+        return redirect(url_for("customer_login"))
+
+    product_ids = []
+    with db() as con:
+        orders = con.execute(
+            "SELECT stock_items FROM orders WHERE customer_id=? ORDER BY id DESC LIMIT 50",
+            (customer_id,)
+        ).fetchall()
+
+        for order in orders:
+            try:
+                items = json.loads(order["stock_items"] or "[]")
+                for item in items:
+                    pid = int(item["id"])
+                    if pid not in product_ids:
+                        product_ids.append(pid)
+            except (ValueError, TypeError, KeyError):
+                continue
+
+        products = []
+        if product_ids:
+            placeholders = ",".join("?" for _ in product_ids)
+            products = con.execute(
+                f"SELECT * FROM products WHERE active=1 AND stock>0 AND id IN ({placeholders}) ORDER BY category,name",
+                product_ids
+            ).fetchall()
+
+    return render_template(
+        "index.html", products=products, active_section="buy_again"
+    )
+
 
 @app.route("/place-order", methods=["POST"])
 def place_order():
     data = request.get_json(silent=True) or {}
-    customer, phone, address = (data.get(k, "").strip() for k in ("customer", "phone", "address"))
-    customer_id = session.get("customer_id")
+    if not isinstance(data, dict):
+        return jsonify(ok=False, error="Invalid order details."), 400
 
+    customer_id = session.get("customer_id")
     if not customer_id:
         return jsonify(ok=False, error="Please log in to place an order."), 401
 
-    if customer_id:
+    # Verify the logged-in customer.
+    with db() as con:
+        account = con.execute(
+            "SELECT id, name, phone FROM customers WHERE id=?",
+            (customer_id,)
+        ).fetchone()
+
+    if account is None:
+        session.pop("customer_id", None)
+        session.pop("customer_name", None)
+        session.pop("customer_phone", None)
+        return jsonify(ok=False, error="Please log in again."), 401
+
+    customer = str(data.get("customer") or account["name"]).strip()
+    phone = str(data.get("phone") or account["phone"]).strip()
+    address = str(data.get("address") or "").strip()
+
+    # If a saved address is selected, verify ownership and use database details.
+    address_id = str(data.get("address_id") or "").strip()
+    if address_id:
+        try:
+            saved_id = int(address_id)
+        except ValueError:
+            return jsonify(ok=False, error="Invalid saved address."), 400
+
         with db() as con:
-            account = con.execute(
-                "SELECT name, phone FROM customers WHERE id=?", (customer_id,)
+            saved = con.execute(
+                """SELECT * FROM customer_addresses
+                   WHERE id=? AND customer_id=?""",
+                (saved_id, customer_id)
             ).fetchone()
-        if account is None:
-            session.pop("customer_id", None)
-            session.pop("customer_name", None)
-            session.pop("customer_phone", None)
-            return jsonify(ok=False, error="Please log in again."), 401
-        customer = account["name"]
-        phone = account["phone"]
+
+        if saved is None:
+            return jsonify(ok=False, error="Saved address not found. Please select again."), 404
+
+        customer = saved["recipient_name"]
+        phone = saved["phone"]
+        address = ", ".join(
+            part for part in [
+                saved["address_line"], saved["landmark"],
+                saved["city"], saved["pincode"]
+            ] if part
+        )
+
+        # Prefer the verified GPS coordinates stored with this address.
+        saved_lat = saved["latitude"]
+        saved_lon = saved["longitude"]
+    else:
+        saved_lat = saved_lon = None
+
+    phone = "".join(c for c in phone if c.isdigit())
+
+    if (not customer or len(customer) > 80 or
+        len(phone) != 10 or not phone.startswith(("6", "7", "8", "9")) or
+        not address or len(address) > 1000):
+        return jsonify(ok=False, error="Please enter valid delivery contact details and address."), 400
+
+    try:
+        if saved_lat is not None and saved_lon is not None:
+            latitude = float(saved_lat)
+            longitude = float(saved_lon)
+        else:
+            latitude = float(data["latitude"]) if data.get("latitude") not in (None, "") else None
+            longitude = float(data["longitude"]) if data.get("longitude") not in (None, "") else None
+
+        if latitude is not None and not -90 <= latitude <= 90:
+            raise ValueError
+        if longitude is not None and not -180 <= longitude <= 180:
+            raise ValueError
+        if (latitude is None) != (longitude is None):
+            raise ValueError
+    except (ValueError, TypeError, KeyError):
+        return jsonify(ok=False, error="Invalid delivery location. Please select your location again."), 400
+
+    if latitude is None or longitude is None:
+        return jsonify(ok=False, error="Please share your GPS location to check whether delivery is available in your area."), 400
+
+    distance = soraba_delivery_distance(latitude, longitude)
+    if distance > DELIVERY_RADIUS_KM:
+        return jsonify(
+            ok=False,
+            error="Sorry! Vajra Super Market delivers only within 5 km of Soraba town centre."
+        ), 400
 
     items = data.get("items", [])
     payment_method = data.get("payment_method", "COD")
@@ -282,15 +777,20 @@ def place_order():
 
         order_text = "\n".join(lines)
         cur = con.execute(
-            """INSERT INTO orders(customer,phone,address,items,total,stock_items,customer_id,stock_restored,payment_method,payment_status)
-               VALUES(?,?,?,?,?,?,?,0,?,'Pending')""",
-            (customer, phone, address, order_text, total, json.dumps(stock_items), customer_id, payment_method)
+            """INSERT INTO orders(customer,phone,address,items,total,stock_items,customer_id,stock_restored,payment_method,payment_status,latitude,longitude)
+               VALUES(?,?,?,?,?,?,?,0,?,'Pending',?,?)""",
+            (customer, phone, address, order_text, total, json.dumps(stock_items), customer_id, payment_method, latitude, longitude)
         )
         order_id = cur.lastrowid
 
     from urllib.parse import quote, urlencode
+    maps_link = (
+        f"https://www.google.com/maps?q={latitude},{longitude}"
+        if latitude is not None and longitude is not None else "GPS location not shared"
+    )
     message = (f"Hello Vajra Super Market!\nOrder #{order_id}\n{order_text}\n"
-               f"Total: ₹{total:.2f}\nName: {customer}\nPhone: {phone}\nAddress: {address}")
+               f"Total: ₹{total:.2f}\nName: {customer}\nPhone: {phone}\n"
+               f"Address: {address}\nDelivery location: {maps_link}")
     wa_url = f"https://wa.me/{SHOP_WHATSAPP}?text={quote(message)}" if SHOP_WHATSAPP.isdigit() else ""
 
     upi_url = "upi://pay?" + urlencode({
@@ -362,6 +862,28 @@ def admin():
     with db() as con:
         products = con.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
         orders = con.execute("SELECT * FROM orders ORDER BY id DESC").fetchall()
+        category_counts = con.execute("""
+            WITH categories(category) AS (
+                VALUES
+                ('Grocery & Kitchen'),
+                ('Snacks & Drinks'),
+                ('Fashion & Lifestyle'),
+                ('Beauty & Personal Care'),
+                ('Household Essentials'),
+                ('Hobbies & Interests'),
+                ('Skin Care'),
+                ('Automotive Needs'),
+                ('Instant Foods'),
+                ('Tea, Coffee & More')
+            )
+            SELECT categories.category,
+                   COUNT(products.id) AS product_count
+            FROM categories
+            LEFT JOIN products
+                ON products.category = categories.category
+            GROUP BY categories.category
+            ORDER BY categories.category
+        """).fetchall()
     active_orders = [o for o in orders if o["status"] != "Cancelled"]
     cancelled_orders = [o for o in orders if o["status"] == "Cancelled"]
     stats = {
@@ -370,7 +892,14 @@ def admin():
         "delivered_orders": sum(o["status"] == "Delivered" for o in orders),
         "revenue": sum(o["total"] for o in orders if o["status"] == "Delivered")
     }
-    return render_template("admin.html", products=products, orders=active_orders, cancelled_orders=cancelled_orders, stats=stats)
+    return render_template(
+        "admin.html",
+        products=products,
+        orders=active_orders,
+        cancelled_orders=cancelled_orders,
+        stats=stats,
+        category_counts=category_counts
+    )
 
 @app.route("/admin/stock")
 def admin_stock():
@@ -389,6 +918,163 @@ def admin_orders():
     active_orders = [o for o in orders if o["status"] != "Cancelled"]
     cancelled_orders = [o for o in orders if o["status"] == "Cancelled"]
     return render_template("orders.html", orders=active_orders, cancelled_orders=cancelled_orders)
+
+
+@app.route("/admin/home")
+def admin_home_management():
+    if not admin_required():
+        return redirect(url_for("admin_login"))
+
+    with db() as con:
+        banners = con.execute(
+            "SELECT * FROM home_banners ORDER BY id DESC"
+        ).fetchall()
+        products = con.execute(
+            "SELECT * FROM products ORDER BY category, name"
+        ).fetchall()
+
+    return render_template(
+        "admin_home.html",
+        banners=banners,
+        products=products
+    )
+
+
+@app.route("/admin/banner", methods=["POST"])
+def admin_add_banner():
+    if not admin_required():
+        return redirect(url_for("admin_login"))
+
+    title = request.form.get("title", "").strip()[:100]
+    subtitle = request.form.get("subtitle", "").strip()[:200]
+    uploaded = request.files.get("image_file")
+
+    if not uploaded or not uploaded.filename:
+        flash("Please select a banner image.")
+        return redirect(url_for("admin_home_management"))
+
+    ext = uploaded.filename.rsplit(".", 1)[-1].lower() if "." in uploaded.filename else ""
+    if ext not in ("jpg", "jpeg", "png", "webp"):
+        flash("Banner must be JPG, PNG or WEBP.")
+        return redirect(url_for("admin_home_management"))
+
+    filename = secure_filename(uuid.uuid4().hex + "." + ext)
+    uploaded.save(os.path.join(UPLOAD_FOLDER, filename))
+
+    with db() as con:
+        con.execute(
+            "INSERT INTO home_banners(title, subtitle, image) VALUES(?,?,?)",
+            (title, subtitle, "uploads/" + filename)
+        )
+
+    flash("Home page banner added.")
+    return redirect(url_for("admin_home_management"))
+
+
+@app.route("/admin/banner/<int:banner_id>/edit", methods=["POST"])
+def admin_edit_banner(banner_id):
+    if not admin_required():
+        return redirect(url_for("admin_login"))
+
+    title = request.form.get("title", "").strip()[:100]
+    subtitle = request.form.get("subtitle", "").strip()[:200]
+    uploaded = request.files.get("image_file")
+
+    with db() as con:
+        banner = con.execute(
+            "SELECT * FROM home_banners WHERE id=?", (banner_id,)
+        ).fetchone()
+
+        if banner is None:
+            flash("Banner not found.")
+            return redirect(url_for("admin_home_management"))
+
+        image = banner["image"]
+
+        if uploaded and uploaded.filename:
+            ext = uploaded.filename.rsplit(".", 1)[-1].lower() if "." in uploaded.filename else ""
+            if ext not in ("jpg", "jpeg", "png", "webp"):
+                flash("Banner must be JPG, PNG or WEBP.")
+                return redirect(url_for("admin_home_management"))
+
+            filename = secure_filename(uuid.uuid4().hex + "." + ext)
+            uploaded.save(os.path.join(UPLOAD_FOLDER, filename))
+            image = "uploads/" + filename
+
+        con.execute(
+            "UPDATE home_banners SET title=?, subtitle=?, image=? WHERE id=?",
+            (title, subtitle, image, banner_id)
+        )
+
+        if image != banner["image"] and (banner["image"] or "").startswith("uploads/"):
+            old_path = os.path.join(UPLOAD_FOLDER, os.path.basename(banner["image"]))
+            if os.path.isfile(old_path):
+                os.remove(old_path)
+
+    flash("Banner updated successfully.")
+    return redirect(url_for("admin_home_management"))
+
+
+@app.route("/admin/banner/<int:banner_id>/toggle", methods=["POST"])
+def admin_toggle_banner(banner_id):
+    if not admin_required():
+        return redirect(url_for("admin_login"))
+
+    with db() as con:
+        con.execute(
+            "UPDATE home_banners SET active=1-active WHERE id=?",
+            (banner_id,)
+        )
+
+    return redirect(url_for("admin_home_management"))
+
+
+@app.route("/admin/banner/<int:banner_id>/delete", methods=["POST"])
+def admin_delete_banner(banner_id):
+    if not admin_required():
+        return redirect(url_for("admin_login"))
+
+    with db() as con:
+        banner = con.execute(
+            "SELECT image FROM home_banners WHERE id=?",
+            (banner_id,)
+        ).fetchone()
+
+        if banner:
+            image = banner["image"] or ""
+            if image.startswith("uploads/"):
+                filename = os.path.basename(image)
+                path = os.path.join(UPLOAD_FOLDER, filename)
+                if os.path.isfile(path):
+                    os.remove(path)
+
+            con.execute("DELETE FROM home_banners WHERE id=?", (banner_id,))
+
+    flash("Banner deleted.")
+    return redirect(url_for("admin_home_management"))
+
+
+@app.route("/admin/home/product/<int:pid>", methods=["POST"])
+def admin_home_product_section(pid):
+    if not admin_required():
+        return redirect(url_for("admin_login"))
+
+    section = request.form.get("section", "")
+    value = request.form.get("value", "0")
+
+    if section not in ("featured", "value_pick") or value not in ("0", "1"):
+        flash("Invalid product section setting.")
+        return redirect(url_for("admin_home_management"))
+
+    with db() as con:
+        con.execute(
+            f"UPDATE products SET {section}=? WHERE id=?",
+            (int(value), pid)
+        )
+
+    flash("Home page product selection updated.")
+    return redirect(url_for("admin_home_management"))
+
 
 @app.route("/admin/product", methods=["POST"])
 def add_product():
@@ -415,7 +1101,7 @@ def add_product():
         ext = uploaded.filename.rsplit(".", 1)[-1].lower() if "." in uploaded.filename else ""
         if ext not in ("jpg", "jpeg", "png", "webp"):
             flash("Please upload JPG, PNG or WEBP image.")
-            return redirect(url_for("admin"))
+            return redirect(url_for("admin_stock", category=request.form.get("return_category", "").strip()))
 
         filename = secure_filename(uuid.uuid4().hex + "." + ext)
         uploaded.save(os.path.join(UPLOAD_FOLDER, filename))
@@ -428,7 +1114,7 @@ def add_product():
                 (name, category, price, image, stock)
             )
 
-    return redirect(url_for("admin"))
+    return redirect(url_for("admin_stock", category=request.form.get("return_category", "").strip()))
 
 @app.route("/admin/product/<int:pid>/edit", methods=["POST"])
 def edit_product(pid):
@@ -450,7 +1136,7 @@ def edit_product(pid):
 
     if not name or not category or price < 0 or stock < 0:
         flash("Enter valid product details and stock quantity.")
-        return redirect(url_for("admin"))
+        return redirect(url_for("admin_stock", category=request.form.get("return_category", "").strip()))
 
     with db() as con:
         product = con.execute(
@@ -459,7 +1145,7 @@ def edit_product(pid):
 
         if product is None:
             flash("Product not found.")
-            return redirect(url_for("admin"))
+            return redirect(url_for("admin_stock", category=request.form.get("return_category", "").strip()))
 
         image = product["image"] or ""
         image_url = request.form.get("image", "").strip()
@@ -471,7 +1157,7 @@ def edit_product(pid):
             ext = uploaded.filename.rsplit(".", 1)[-1].lower() if "." in uploaded.filename else ""
             if ext not in ("jpg", "jpeg", "png", "webp"):
                 flash("Please upload JPG, PNG or WEBP image.")
-                return redirect(url_for("admin"))
+                return redirect(url_for("admin_stock", category=request.form.get("return_category", "").strip()))
 
             filename = secure_filename(uuid.uuid4().hex + "." + ext)
             uploaded.save(os.path.join(UPLOAD_FOLDER, filename))
@@ -483,7 +1169,7 @@ def edit_product(pid):
         )
 
     flash("Product updated successfully.")
-    return redirect(url_for("admin"))
+    return redirect(url_for("admin_stock", category=request.form.get("return_category", "").strip()))
 
 @app.route("/admin/product/<int:pid>/toggle", methods=["POST"])
 def toggle_product(pid):

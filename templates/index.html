@@ -22,35 +22,52 @@
   </div>
   <div class="delivery-info">
     <small>DELIVERING TO</small>
-    <strong>Your location <span>⌄</span></strong>
+    <button type="button" id="header-location-button">
+      <strong id="header-location-label">Select your location</strong>
+      <span>⌄</span>
+    </button>
+    <small id="header-location-status" role="status"></small>
   </div>
   <div class="account-links">
     {% if session.get("customer_id") %}
-      <span>Hi, {{ session.get("customer_name") }}</span>
-      <a href="/customer/change-password">Change Password</a>
-      <a href="/customer/logout">Logout</a>
+      <a class="profile-button" href="/customer/account">
+        <span class="profile-icon">👤</span>
+        <span>Profile</span>
+      </a>
     {% else %}
-      <a href="/customer/login">Customer Login</a>
-      <a href="/customer/register">Customer Register</a>
+      <a href="/customer/login">Login</a>
+      <a href="/customer/register">Register</a>
     {% endif %}
   </div>
 </header>
 
 {% if session.get("customer_id") %}
-<section id="customer-order-banner" class="delivery-panel" hidden aria-live="polite">
-  <h2>📦 Track Your Order</h2>
-  <div id="customer-orders-list">Checking your orders...</div>
-</section>
+<div id="customer-order-banner" class="floating-order-tracker" hidden aria-live="polite">
+  <button type="button" id="order-tracker-toggle" class="order-tracker-toggle"
+          aria-expanded="false" aria-controls="customer-orders-list">
+    <span class="tracker-icon">📦</span>
+    <span class="tracker-summary">
+      <strong id="tracker-title">Your order is active</strong>
+      <small id="tracker-subtitle">Tap to track your order</small>
+    </span>
+    <span id="tracker-arrow">⌃</span>
+  </button>
+  <div id="customer-orders-list" class="order-tracker-details" hidden></div>
+</div>
 {% endif %}
 
 <main>
+  {% if active_section == "home" %}
   <section class="welcome">
     <p class="eyebrow">YOUR NEIGHBOURHOOD GROCERY STORE</p>
     <h1>Groceries delivered<br><span>to your doorstep.</span></h1>
     <p>Fresh essentials, everyday value.</p>
   </section>
 
-  <section class="promo-banner">
+  {% endif %}
+
+  {% if active_section in ["home", "offers"] %}
+  <section class="promo-banner" id="offers">
     <div>
       <span class="promo-tag">VAJRA DAILY DEALS</span>
       <h2>Everyday essentials<br>at great prices!</h2>
@@ -59,9 +76,75 @@
     <div class="promo-art">🛍️🥬🍎</div>
   </section>
 
+  {% endif %}
+
+
+  {% if active_section == "home" %}
+  <section class="home-shortcuts">
+    <a href="/explore"><span>🔎</span><strong>Explore</strong></a>
+    <a href="/featured"><span>⭐</span><strong>Featured</strong></a>
+    <a href="/value-picks"><span>🏷️</span><strong>Value Picks</strong></a>
+    <a href="/buy-again"><span>🛒</span><strong>Buy Again</strong></a>
+  </section>
+
+  {% if banners %}
+  <section class="home-banners">
+    {% for b in banners %}
+    <a class="home-banner" href="/offers">
+      <img src="{{ url_for('static', filename=b.image) }}" alt="{{ b.title }}">
+      <div>
+        <h2>{{ b.title }}</h2>
+        <p>{{ b.subtitle }}</p>
+      </div>
+    </a>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% for section_name, section_products in [
+      ('Featured Products', featured_products),
+      ('Value Picks', value_products)
+  ] %}
+  <section class="home-product-section">
+    <h2>{{ section_name }}</h2>
+    <div class="products">
+      {% for p in section_products %}
+      <article class="product">
+        <div class="product-image">
+          <img src="{{ p.image if p.image and p.image.startswith('http') else (url_for('static', filename=p.image) if p.image else 'https://placehold.co/600x400?text=Grocery') }}"
+               alt="{{ p.name }}">
+        </div>
+        <div class="product-info">
+          <small>{{ p.category }}</small>
+          <h3>{{ p.name }}</h3>
+          <div class="product-bottom">
+            <strong>₹{{ '%.2f'|format(p.price) }}</strong>
+            {% if p.stock > 0 %}
+            <button type="button" onclick='addToCart({{p.id}}, {{p.name|tojson}}, {{p.price}}, {{p.stock}})'>ADD +</button>
+            {% else %}
+            <button type="button" disabled>OUT OF STOCK</button>
+            {% endif %}
+          </div>
+        </div>
+      </article>
+      {% else %}
+      <p>No products selected yet.</p>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+  {% endif %}
+
+  {% if active_section in ["categories", "explore", "featured", "value_picks", "buy_again"] %}
   <section class="shop-heading">
     <div>
-      <h2>What are you looking for?</h2>
+      <h2>
+        {% if active_section == "featured" %}⭐ Featured Products
+        {% elif active_section == "value_picks" %}🏷️ Value Picks
+        {% elif active_section == "buy_again" %}🛒 Buy Again
+        {% elif active_section == "explore" %}🔎 Explore All Products
+        {% else %}What are you looking for?{% endif %}
+      </h2>
       <p>Explore our grocery collection</p>
     </div>
   </section>
@@ -70,16 +153,36 @@
     <input id="search" type="search" placeholder="🔍 Search for rice, milk, fruits...">
     <select id="category">
       <option value="">All categories</option>
-      {% for p in products|map(attribute='category')|unique %}
-      <option value="{{p}}">{{p}}</option>
-      {% endfor %}
+      <option value="Grocery &amp; Kitchen">Grocery &amp; Kitchen</option>
+      <option value="Snacks &amp; Drinks">Snacks &amp; Drinks</option>
+      <option value="Fashion &amp; Lifestyle">Fashion &amp; Lifestyle</option>
+      <option value="Beauty &amp; Personal Care">Beauty &amp; Personal Care</option>
+      <option value="Household Essentials">Household Essentials</option>
+      <option value="Hobbies &amp; Interests">Hobbies &amp; Interests</option>
+      <option value="Skin Care">Skin Care</option>
+      <option value="Automotive Needs">Automotive Needs</option>
+      <option value="Instant Foods">Instant Foods</option>
+      <option value="Tea, Coffee &amp; More">Tea, Coffee &amp; More</option>
     </select>
   </div>
 
   <div class="category-chips" id="category-chips">
     <button type="button" class="category-chip active" data-category-filter="">All</button>
-    {% for p in products|map(attribute='category')|unique %}
-    <button type="button" class="category-chip" data-category-filter="{{p|e}}">{{p}}</button>
+    {% for cat, emoji in [
+      ("Grocery & Kitchen", "🥦"),
+      ("Snacks & Drinks", "🍿"),
+      ("Fashion & Lifestyle", "👕"),
+      ("Beauty & Personal Care", "🧴"),
+      ("Household Essentials", "🧹"),
+      ("Hobbies & Interests", "🎨"),
+      ("Skin Care", "🧖"),
+      ("Automotive Needs", "🚗"),
+      ("Instant Foods", "🍜"),
+      ("Tea, Coffee & More", "☕")
+    ] %}
+    <button type="button" class="category-chip" data-category-filter="{{cat}}">
+      <span>{{emoji}}</span> {{cat}}
+    </button>
     {% endfor %}
   </div>
 
@@ -121,6 +224,9 @@
     {% endfor %}
   </section>
 
+  {% endif %}
+
+  {% if active_section == "cart" %}
   <section class="checkout" id="cart">
     <div class="cart-panel">
       <h2>🛒 Your cart <span id="cart-count">0</span></h2>
@@ -131,13 +237,30 @@
     {% if session.get("customer_id") %}
     <form id="checkout" class="delivery-panel">
       <h2>Delivery details</h2>
+
+      <label for="saved-address-select"><strong>📍 Deliver to</strong></label>
+      <select id="saved-address-select">
+        <option value="">Loading saved addresses...</option>
+      </select>
+      <p id="saved-address-status" role="status"></p>
+      <a href="/customer/addresses">Manage or add saved addresses</a>
+
       <input name="customer" placeholder="Your name"
              value="{{ session.get('customer_name', '') }}"
              {% if session.get("customer_id") %}readonly{% endif %} required>
       <input name="phone" placeholder="Mobile number" inputmode="tel"
              value="{{ session.get('customer_phone', '') }}"
              {% if session.get("customer_id") %}readonly{% endif %} required>
-      <textarea name="address" placeholder="Full delivery address" required></textarea>
+      <textarea name="address" placeholder="House/Flat No., Street, Area, Landmark, City, PIN Code" required></textarea>
+
+      <button type="button" id="get-location">
+        📍 Use My Current Location
+      </button>
+      <p id="location-status" role="status">
+        Share your GPS location to confirm delivery availability. You must also provide your full delivery address.
+      </p>
+      <input type="hidden" name="latitude" id="latitude">
+      <input type="hidden" name="longitude" id="longitude">
 
       <h3>Payment method</h3>
       <label><input type="radio" name="payment_method" value="COD" checked> Cash on Delivery</label>
@@ -156,10 +279,11 @@
     </div>
     {% endif %}
   </section>
+  {% endif %}
 </main>
 
 
-{% if not session.get("customer_id") %}
+{% if active_section == "home" and not session.get("customer_id") %}
 <section id="track-order" class="delivery-panel">
   <h2>Track My Order</h2>
   <p>Enter your order number and mobile number.</p>
@@ -173,13 +297,19 @@
 {% endif %}
 
 <nav class="bottom-nav">
-  <a href="#">⌂<span>Home</span></a>
-  <a href="#products">▦<span>Categories</span></a>
-  <a href="#cart">🛒<span>Cart</span></a>
+  <a href="/" aria-label="Home">🏠<span>Home</span></a>
+  <a href="/categories" aria-label="Categories">▦<span>Categories</span></a>
+  <a href="/cart" aria-label="Cart">🛒<span>Cart</span></a>
+  <a href="/offers" aria-label="Offers and Discounts">🏷️<span>Offers</span></a>
+  {% if session.get("customer_id") %}
+    <a href="/customer/account" aria-label="Profile">👤<span>Profile</span></a>
+  {% else %}
+    <a href="/customer/login" aria-label="Login">👤<span>Profile</span></a>
+  {% endif %}
 </nav>
 
 <footer>© Vajra Super Market · Freshness at your doorstep</footer>
 <script src="/static/lang.js"></script>
-<script src="/static/app.js?v=7"></script>
+<script src="/static/app.js?v=8"></script>
 </body>
 </html>

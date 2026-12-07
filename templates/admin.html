@@ -32,9 +32,31 @@
 </div>
 </section>
 
+<section class="admin-categories">
+<h2>🗂️ Product Categories</h2>
+<div class="dashboard-stats">
+{% for item in category_counts %}
+<a href="{{ url_for('admin_stock', category=item.category) }}"
+   class="stat-card"
+   style="text-decoration:none;color:inherit;display:block">
+<strong>{{ item.category }}</strong>
+<h2>{{ item.product_count }}</h2>
+<small>Products · Tap to manage →</small>
+</a>
+{% endfor %}
+</div>
+<a href="/admin/stock">Manage products and categories →</a>
+</section>
+
 <h2>Management Sections</h2>
 
 <div class="dashboard-stats">
+<a href="/admin/home" class="stat-card" style="text-decoration:none;color:inherit">
+<h2>🖼️ Home Page Management</h2>
+<p>Upload supermarket banners and manage Featured and Value Picks products.</p>
+<strong>Manage Home Page →</strong>
+</a>
+
 <a href="/admin/stock" class="stat-card" style="text-decoration:none;color:inherit">
 <h2>📦 Stock Management</h2>
 <p>Manage products, prices, images and stock quantities.</p>

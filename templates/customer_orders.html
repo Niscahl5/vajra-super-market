@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Orders | Vajra Super Market</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<style>
+.orders-heading{margin:20px 0}
+.orders-heading h1{color:var(--purple);margin-bottom:6px}
+.orders-heading p{color:var(--muted);font-size:13px}
+.order-card{background:white;border:1px solid var(--border);border-radius:15px;padding:18px;margin:14px 0}
+.order-top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.order-top h2{font-size:17px;margin:0}
+.order-status{color:var(--purple);font-weight:800;font-size:13px}
+.order-meta{font-size:13px;color:var(--muted);line-height:1.8;margin:12px 0}
+.progress{display:flex;gap:4px;margin:18px 0}
+.progress span{height:7px;flex:1;background:#eee7f2;border-radius:8px}
+.progress span.done{background:var(--purple)}
+.cancelled{color:#b42318;font-weight:800}
+.order-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:14px}
+.order-actions a,.order-actions button{padding:10px 14px;border-radius:9px;font-size:12px;font-weight:800;text-decoration:none;border:0;cursor:pointer}
+.contact-btn{background:var(--purple);color:white}
+.cancel-btn{background:#fff0f0;color:#b42318;border:1px solid #f2cccc!important}
+.empty-orders,.loading-orders{background:white;border:1px solid var(--border);padding:24px;border-radius:14px;text-align:center;color:var(--muted)}
+.back-link{display:inline-block;margin-top:15px;color:var(--purple);font-weight:700;text-decoration:none}
+</style>
+</head>
+<body>
+<header class="topbar">
+ <div class="brand-area">
+  <div class="brand-icon">V</div>
+  <div><span class="brand">VAJRA</span><small>SUPER MARKET</small></div>
+ </div>
+ <a class="admin-link" href="/">Back to Shop</a>
+</header>
+
+<main>
+ <section class="orders-heading">
+  <p class="eyebrow">YOUR ACCOUNT</p>
+  <h1>My Orders 📦</h1>
+  <p>Check your order status, payment and delivery updates.</p>
+ </section>
+
+ <div id="orders-list" class="loading-orders">Loading your orders...</div>
+ <a class="back-link" href="/">← Continue Shopping</a>
+</main>
+
+<script>
+const ordersList = document.getElementById('orders-list');
+const whatsappBase = {{ whatsapp_url|tojson }};
+const stages = ['New','Accepted','Preparing','Out for delivery','Delivered'];
+
+function makeElement(tag, text, className) {
+ const el = document.createElement(tag);
+ if (text !== undefined) el.textContent = text;
+ if (className) el.className = className;
+ return el;
+}
+
+function renderOrders(orders) {
+ ordersList.replaceChildren();
+
+ if (!orders.length) {
+  ordersList.append(makeElement('div','You have not placed any orders yet.','empty-orders'));
+  return;
+ }
+
+ orders.forEach(order => {
+  const card = makeElement('section',undefined,'order-card');
+  const top = makeElement('div',undefined,'order-top');
+  top.append(
+   makeElement('h2','Order #' + order.id),
+   makeElement('span',order.status,'order-status')
+  );
+  card.append(top);
+
+  const meta = makeElement('div',undefined,'order-meta');
+  meta.append(
+   makeElement('div','Total: ₹' + Number(order.total).toFixed(2)),
+   makeElement('div','Payment: ' + order.payment_method + ' — ' + order.payment_status),
+   makeElement('div','Date: ' + (order.created_at || 'Not available'))
+  );
+  card.append(meta);
+
+  if (order.status === 'Cancelled') {
+   card.append(makeElement('p','This order has been cancelled.','cancelled'));
+  } else {
+   const progress = makeElement('div',undefined,'progress');
+   const current = stages.indexOf(order.status);
+   stages.forEach((stage,index) => {
+    const bar = makeElement('span');
+    if (current >= 0 && index <= current) bar.classList.add('done');
+    bar.title = stage;
+    progress.append(bar);
+   });
+   card.append(progress);
+   card.append(makeElement('small',order.status === 'Delivered'
+    ? 'Your order has been delivered.'
+    : 'Current stage: ' + order.status));
+  }
+
+  const actions = makeElement('div',undefined,'order-actions');
+
+  if (['New','Accepted'].includes(order.status)) {
+   const cancel = makeElement('button','Cancel Order','cancel-btn');
+   cancel.type = 'button';
+   cancel.addEventListener('click', async () => {
+    if (!confirm('Are you sure you want to cancel order #' + order.id + '?')) return;
+    cancel.disabled = true;
+    cancel.textContent = 'Cancelling...';
+    try {
+     const response = await fetch('/customer/order/' + order.id + '/cancel', {
+      method:'POST'
+     });
+     const result = await response.json();
+     if (!response.ok) throw new Error(result.error || 'Cancellation failed.');
+     alert(result.message);
+     loadOrders();
+    } catch (error) {
+     alert(error.message);
+     cancel.disabled = false;
+     cancel.textContent = 'Cancel Order';
+    }
+   });
+   actions.append(cancel);
+  }
+
+  if (whatsappBase && order.status !== 'Cancelled') {
+   const contact = makeElement('a','Contact Rider / Shop','contact-btn');
+   contact.href = whatsappBase + '?text=' + encodeURIComponent(
+    'Hello, I need an update about my Vajra Super Market order #' + order.id + '.'
+   );
+   contact.target = '_blank';
+   contact.rel = 'noopener';
+   actions.append(contact);
+  }
+
+  if (actions.childElementCount) card.append(actions);
+  ordersList.append(card);
+ });
+}
+
+let loading = false;
+async function loadOrders() {
+ if (loading) return;
+ loading = true;
+ try {
+  const response = await fetch('/customer/orders', {cache:'no-store'});
+  if (response.status === 401) {
+   ordersList.textContent = 'Please log in to view your orders.';
+   return;
+  }
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Unable to load orders.');
+  renderOrders(data.orders || []);
+ } catch (error) {
+  ordersList.textContent = 'Could not load orders. Please refresh the page.';
+ } finally {
+  loading = false;
+ }
+}
+loadOrders();
+setInterval(loadOrders,5000);
+</script>
+</body>
+</html>

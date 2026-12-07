@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saved Addresses | Vajra</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+.address-page{max-width:750px;margin:30px auto;padding:18px}
+.address-card,.address-form{background:white;border:1px solid #e5e5e5;border-radius:14px;padding:18px;margin:15px 0}
+.address-page input,.address-page textarea,.address-page select{width:100%;padding:12px;margin:7px 0 13px;border:1px solid #ccc;border-radius:8px;box-sizing:border-box}
+.address-page button,.address-page .action{padding:10px 15px;border:0;border-radius:8px;background:#6427a5;color:white;cursor:pointer;text-decoration:none;display:inline-block;margin:4px}
+.address-page .secondary{background:#555}
+.address-page .danger{background:#b42318}
+.address-page label{font-weight:600}
+.address-page h1,.address-page h2{color:#39205c}
+.address-page .default{color:#16834a;font-weight:bold}
+</style>
+</head>
+<body>
+<main class="address-page">
+<a href="/customer/account">← Back to My Account</a>
+<h1>📍 Saved Addresses</h1>
+<p>Add and manage your delivery addresses.</p>
+
+{% for a in addresses %}
+<div class="address-card">
+  <h2>{{ a.label }} {% if a.is_default %}<span class="default">✓ Default</span>{% endif %}</h2>
+  <strong>{{ a.recipient_name }}</strong>
+  <p>{{ a.phone }}</p>
+  <p>{{ a.address_line }}{% if a.landmark %}, {{ a.landmark }}{% endif %}, {{ a.city }} - {{ a.pincode }}</p>
+  {% if a.latitude is not none and a.longitude is not none %}
+  <p><a href="https://www.google.com/maps?q={{ a.latitude }},{{ a.longitude }}" target="_blank" rel="noopener">📍 View GPS location</a></p>
+  {% endif %}
+  <button type="button" class="edit-address"
+    data-id="{{ a.id }}" data-label="{{ a.label }}"
+    data-name="{{ a.recipient_name }}" data-phone="{{ a.phone }}"
+    data-line="{{ a.address_line }}" data-landmark="{{ a.landmark or '' }}"
+    data-city="{{ a.city }}" data-pin="{{ a.pincode }}"
+    data-lat="{{ a.latitude if a.latitude is not none else '' }}"
+    data-lng="{{ a.longitude if a.longitude is not none else '' }}">Edit</button>
+
+  {% if not a.is_default %}
+  <form method="POST" action="/customer/address/{{ a.id }}/default" style="display:inline">
+    <button type="submit" class="secondary">Set as default</button>
+  </form>
+  {% endif %}
+  <form method="POST" action="/customer/address/{{ a.id }}/delete" style="display:inline" onsubmit="return confirm('Delete this address?')">
+    <button type="submit" class="danger">Delete</button>
+  </form>
+</div>
+{% else %}
+<p>No saved addresses yet. Add your first address below.</p>
+{% endfor %}
+
+<div class="address-form">
+<h2 id="form-heading">Add a new address</h2>
+<form method="POST" id="address-form">
+  <input type="hidden" name="address_id" id="address_id">
+  <label>Address type</label>
+  <select name="label" id="label">
+    <option>Home</option><option>Work</option><option>Other</option>
+  </select>
+  <label>Recipient name</label>
+  <input name="recipient_name" id="recipient_name" required maxlength="80">
+  <label>Mobile number</label>
+  <input name="phone" id="phone" inputmode="numeric" maxlength="10" required>
+  <label>House / Flat / Street / Area</label>
+  <textarea name="address_line" id="address_line" required></textarea>
+  <label>Landmark (optional)</label>
+  <input name="landmark" id="landmark">
+  <label>City</label>
+  <input name="city" id="city" required>
+  <label>PIN code</label>
+  <input name="pincode" id="pincode" inputmode="numeric" maxlength="6" required>
+  <input type="hidden" name="latitude" id="address-latitude">
+  <input type="hidden" name="longitude" id="address-longitude">
+  <button type="button" id="address-gps">📍 Use my current location</button>
+  <p id="gps-status" role="status">GPS is optional. You can enter your address manually.</p>
+  <button type="submit">Save address</button>
+  <button type="button" class="secondary" id="clear-form">Clear form</button>
+</form>
+</div>
+</main>
+
+<script>
+const fields = ['address_id','label','recipient_name','phone','address_line','landmark','city','pincode'];
+document.querySelectorAll('.edit-address').forEach(button => {
+  button.addEventListener('click', () => {
+    const values = {
+      address_id: button.dataset.id,
+      label: button.dataset.label,
+      recipient_name: button.dataset.name,
+      phone: button.dataset.phone,
+      address_line: button.dataset.line,
+      landmark: button.dataset.landmark,
+      city: button.dataset.city,
+      pincode: button.dataset.pin
+    };
+    fields.forEach(id => document.getElementById(id).value = values[id] || '');
+    document.getElementById('address-latitude').value = button.dataset.lat || '';
+    document.getElementById('address-longitude').value = button.dataset.lng || '';
+    document.getElementById('form-heading').textContent = 'Edit address';
+    document.getElementById('address-form').scrollIntoView({behavior:'smooth'});
+  });
+});
+
+document.getElementById('address-gps').addEventListener('click', () => {
+  const status = document.getElementById('gps-status');
+  if (!navigator.geolocation) {
+    status.textContent = 'GPS is not supported. Enter your address manually.';
+    return;
+  }
+  status.textContent = 'Requesting location permission...';
+  navigator.geolocation.getCurrentPosition(position => {
+    document.getElementById('address-latitude').value = position.coords.latitude;
+    document.getElementById('address-longitude').value = position.coords.longitude;
+    status.textContent = 'GPS location saved with this address.';
+  }, error => {
+    status.textContent = error.code === 1
+      ? 'Location permission denied. Enter your address manually.'
+      : 'Could not detect location. Please try again.';
+  }, {enableHighAccuracy:true, timeout:15000, maximumAge:0});
+});
+
+document.getElementById('clear-form').addEventListener('click', () => {
+  document.getElementById('address-form').reset();
+  document.getElementById('address_id').value = '';
+  document.getElementById('address-latitude').value = '';
+  document.getElementById('address-longitude').value = '';
+  document.getElementById('form-heading').textContent = 'Add a new address';
+  document.getElementById('gps-status').textContent = 'GPS is optional. You can enter your address manually.';
+});
+</script>
+</body>
+</html>

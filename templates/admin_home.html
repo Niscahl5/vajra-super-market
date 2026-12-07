@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/static/style.css">
+<title>Home Page Management - Vajra</title>
+<style>
+.management{max-width:900px;margin:auto;padding:18px}
+.panel{background:white;padding:18px;border-radius:14px;margin:16px 0;border:1px solid #eee}
+.panel input{width:100%;padding:12px;margin:8px 0;border:1px solid #ddd;border-radius:8px;box-sizing:border-box}
+.panel button,.action{padding:10px 14px;border:0;border-radius:8px;background:#321044;color:white;cursor:pointer;text-decoration:none}
+.banner-item,.product-item{border:1px solid #eee;padding:12px;border-radius:10px;margin:12px 0}
+.banner-item img{width:100%;max-height:180px;object-fit:cover;border-radius:8px}
+.product-item{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.muted{color:#777;font-size:13px}
+</style>
+</head>
+<body class="admin-page">
+<header>
+<strong>Vajra • Home Management</strong>
+<a href="/admin">Dashboard</a>
+</header>
+
+<main class="management">
+<h1>Home Page Management</h1>
+<p>Manage supermarket banners and customer home page product sections.</p>
+
+<section class="panel">
+<h2>🖼️ Upload Home Banner</h2>
+<form action="/admin/banner" method="POST" enctype="multipart/form-data">
+<label>Banner title</label>
+<input name="title" maxlength="100" placeholder="Example: Fresh groceries every day">
+<label>Subtitle</label>
+<input name="subtitle" maxlength="200" placeholder="Example: Shop your daily essentials">
+<label>Banner image (JPG, PNG or WEBP)</label>
+<input type="file" name="image_file" accept=".jpg,.jpeg,.png,.webp" required>
+<button type="submit">Upload Banner</button>
+</form>
+</section>
+
+<section class="panel">
+<h2>Existing Home Banners</h2>
+{% for b in banners %}
+<div class="banner-item">
+<img src="{{ url_for('static', filename=b.image) }}" alt="{{ b.title }}">
+<h3>{{ b.title }}</h3>
+<p>{{ b.subtitle }}</p>
+<details>
+<summary>Edit Banner</summary>
+<form action="/admin/banner/{{ b.id }}/edit" method="POST" enctype="multipart/form-data">
+<label>Banner title</label>
+<input name="title" value="{{ b.title }}" maxlength="100" required>
+<label>Subtitle</label>
+<input name="subtitle" value="{{ b.subtitle }}" maxlength="200">
+<label>Replace image (optional)</label>
+<input type="file" name="image_file" accept=".jpg,.jpeg,.png,.webp">
+<button type="submit">Save Banner Changes</button>
+</form>
+</details>
+<p class="muted">Status: {{ 'Visible' if b.active else 'Hidden' }}</p>
+<form action="/admin/banner/{{ b.id }}/toggle" method="POST" style="display:inline">
+<button type="submit">{{ 'Hide' if b.active else 'Show' }}</button>
+</form>
+<form action="/admin/banner/{{ b.id }}/delete" method="POST" style="display:inline" onsubmit="return confirm('Delete this banner?')">
+<button type="submit">Delete</button>
+</form>
+</div>
+{% else %}
+<p>No banners uploaded yet.</p>
+{% endfor %}
+</section>
+
+<section class="panel">
+<h2>⭐ Featured Products</h2>
+<p class="muted">Choose products to display in the Featured section.</p>
+{% for p in products %}
+<div class="product-item">
+<div>
+<strong>{{ p.name }}</strong>
+<div class="muted">{{ p.category }} · ₹{{ '%.2f'|format(p.price) }}</div>
+</div>
+<form action="/admin/home/product/{{ p.id }}" method="POST">
+<input type="hidden" name="section" value="featured">
+<input type="hidden" name="value" value="{{ 0 if p.featured else 1 }}">
+<button type="submit">{{ 'Remove Featured' if p.featured else 'Add Featured' }}</button>
+</form>
+</div>
+{% endfor %}
+</section>
+
+<section class="panel">
+<h2>🏷️ Value Picks</h2>
+<p class="muted">Choose products to display in Value Picks.</p>
+{% for p in products %}
+<div class="product-item">
+<div>
+<strong>{{ p.name }}</strong>
+<div class="muted">{{ p.category }} · ₹{{ '%.2f'|format(p.price) }}</div>
+</div>
+<form action="/admin/home/product/{{ p.id }}" method="POST">
+<input type="hidden" name="section" value="value_pick">
+<input type="hidden" name="value" value="{{ 0 if p.value_pick else 1 }}">
+<button type="submit">{{ 'Remove Value Pick' if p.value_pick else 'Add Value Pick' }}</button>
+</form>
+</div>
+{% endfor %}
+</section>
+
+<a class="action" href="/admin">← Back to Dashboard</a>
+</main>
+</body>
+</html>

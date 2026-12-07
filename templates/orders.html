@@ -22,6 +22,15 @@
 <b>₹{{'%.2f'|format(o.total)}}</b>
 </div>
 <p>{{o.phone}} · {{o.address}}</p>
+{% if o.latitude is not none and o.longitude is not none %}
+<p>
+ <strong>📍 Customer GPS location:</strong>
+ <a href="https://www.google.com/maps?q={{o.latitude}},{{o.longitude}}"
+    target="_blank" rel="noopener">Navigate to Customer</a>
+</p>
+{% else %}
+<p><small>GPS location not shared; use the written address.</small></p>
+{% endif %}
 <pre>{{o.items}}</pre>
 <p><strong>Payment:</strong> {{o.payment_method}} ·
 <strong>Payment status:</strong> {{o.payment_status}}</p>
@@ -57,6 +66,15 @@
 <b>₹{{'%.2f'|format(o.total)}}</b>
 </div>
 <p>{{o.phone}} · {{o.address}}</p>
+{% if o.latitude is not none and o.longitude is not none %}
+<p>
+ <strong>📍 Customer GPS location:</strong>
+ <a href="https://www.google.com/maps?q={{o.latitude}},{{o.longitude}}"
+    target="_blank" rel="noopener">Navigate to Customer</a>
+</p>
+{% else %}
+<p><small>GPS location not shared; use the written address.</small></p>
+{% endif %}
 <pre>{{o.items}}</pre>
 <p><strong>Payment:</strong> {{o.payment_method}} ·
 <strong>Payment status:</strong> {{o.payment_status}}</p>

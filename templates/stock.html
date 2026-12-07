@@ -17,8 +17,21 @@
 <section class="admin-panel">
 <h2>Add product</h2>
 <form method="post" action="/admin/product" class="add-form" enctype="multipart/form-data">
+<input type="hidden" name="return_category" value="{{ selected_category|default('') }}">
 <input name="name" placeholder="Product name" required>
-<input name="category" placeholder="Category" required>
+<select name="category" required>
+<option value="">Select category</option>
+<option>Grocery &amp; Kitchen</option>
+<option>Snacks &amp; Drinks</option>
+<option>Fashion &amp; Lifestyle</option>
+<option>Beauty &amp; Personal Care</option>
+<option>Household Essentials</option>
+<option>Hobbies &amp; Interests</option>
+<option>Skin Care</option>
+<option>Automotive Needs</option>
+<option>Instant Foods</option>
+<option>Tea, Coffee &amp; More</option>
+</select>
 <input name="price" type="number" min="0" step=".01" placeholder="Price ₹" required>
 <input name="stock" type="number" min="0" step="1" value="0" placeholder="Stock quantity" required>
 <label class="upload-label">Upload image from gallery
@@ -56,8 +69,23 @@
 <details class="edit-product">
 <summary>Edit product / stock</summary>
 <form method="post" action="/admin/product/{{p.id}}/edit" enctype="multipart/form-data" class="edit-product-form">
+<input type="hidden" name="return_category" value="{{ selected_category|default('') }}">
 <input name="name" value="{{p.name}}" placeholder="Product name" required>
-<input name="category" value="{{p.category}}" placeholder="Category" required>
+<select name="category" required>
+{% if p.category not in ["Grocery & Kitchen", "Snacks & Drinks", "Fashion & Lifestyle", "Beauty & Personal Care", "Household Essentials", "Hobbies & Interests", "Skin Care", "Automotive Needs", "Instant Foods", "Tea, Coffee & More"] %}
+<option value="{{p.category}}" selected>{{p.category}}</option>
+{% endif %}
+<option value="Grocery & Kitchen" {% if p.category == "Grocery & Kitchen" %}selected{% endif %}>Grocery &amp; Kitchen</option>
+<option value="Snacks & Drinks" {% if p.category == "Snacks & Drinks" %}selected{% endif %}>Snacks &amp; Drinks</option>
+<option value="Fashion & Lifestyle" {% if p.category == "Fashion & Lifestyle" %}selected{% endif %}>Fashion &amp; Lifestyle</option>
+<option value="Beauty & Personal Care" {% if p.category == "Beauty & Personal Care" %}selected{% endif %}>Beauty &amp; Personal Care</option>
+<option value="Household Essentials" {% if p.category == "Household Essentials" %}selected{% endif %}>Household Essentials</option>
+<option value="Hobbies & Interests" {% if p.category == "Hobbies & Interests" %}selected{% endif %}>Hobbies &amp; Interests</option>
+<option value="Skin Care" {% if p.category == "Skin Care" %}selected{% endif %}>Skin Care</option>
+<option value="Automotive Needs" {% if p.category == "Automotive Needs" %}selected{% endif %}>Automotive Needs</option>
+<option value="Instant Foods" {% if p.category == "Instant Foods" %}selected{% endif %}>Instant Foods</option>
+<option value="Tea, Coffee & More" {% if p.category == "Tea, Coffee & More" %}selected{% endif %}>Tea, Coffee &amp; More</option>
+</select>
 <input name="price" type="number" min="0" step=".01" value="{{p.price}}" placeholder="Price" required>
 <input name="stock" type="number" min="0" step="1" value="{{p.stock}}" placeholder="Stock quantity" required>
 <input name="image" placeholder="New image URL (optional)">
