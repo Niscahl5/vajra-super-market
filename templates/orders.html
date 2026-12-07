@@ -1,0 +1,86 @@
+<!doctype html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/static/style.css?v=3">
+<title>Vajra - Order Management</title>
+</head>
+<body class="admin-page">
+<header>
+<span class="brand">Vajra • Order Management</span>
+<a class="admin-link" href="/admin/logout">Log out</a>
+</header>
+<main>
+<a href="/admin">← Dashboard</a>
+<h1>Order Management</h1>
+
+<h2>Active Orders</h2>
+{% for o in orders %}
+<article class="order">
+<div class="order-head">
+<strong>Order #{{o.id}} — {{o.customer}}</strong>
+<b>₹{{'%.2f'|format(o.total)}}</b>
+</div>
+<p>{{o.phone}} · {{o.address}}</p>
+<pre>{{o.items}}</pre>
+<p><strong>Payment:</strong> {{o.payment_method}} ·
+<strong>Payment status:</strong> {{o.payment_status}}</p>
+
+<form method="post" action="/admin/order/{{o.id}}/payment">
+<select name="payment_status">
+<option value="Pending" {% if o.payment_status == 'Pending' %}selected{% endif %}>Pending</option>
+<option value="Paid" {% if o.payment_status == 'Paid' %}selected{% endif %}>Paid (verified)</option>
+</select>
+<button type="submit">Update payment</button>
+</form>
+
+<small>{{o.created_at}}</small>
+<form method="post" action="/admin/order/{{o.id}}/status">
+<select name="status">
+{% for s in ['New','Accepted','Preparing','Out for delivery','Delivered','Cancelled'] %}
+<option {% if o.status==s %}selected{% endif %}>{{s}}</option>
+{% endfor %}
+</select>
+<button type="submit">Update status</button>
+<span class="status">{{o.status}}</span>
+</form>
+</article>
+{% else %}
+<p>No active orders.</p>
+{% endfor %}
+
+<h2>Cancelled Orders</h2>
+{% for o in cancelled_orders %}
+<article class="order">
+<div class="order-head">
+<strong>Order #{{o.id}} — {{o.customer}}</strong>
+<b>₹{{'%.2f'|format(o.total)}}</b>
+</div>
+<p>{{o.phone}} · {{o.address}}</p>
+<pre>{{o.items}}</pre>
+<p><strong>Payment:</strong> {{o.payment_method}} ·
+<strong>Payment status:</strong> {{o.payment_status}}</p>
+<form method="post" action="/admin/order/{{o.id}}/payment">
+<select name="payment_status">
+<option value="Pending" {% if o.payment_status == 'Pending' %}selected{% endif %}>Pending</option>
+<option value="Paid" {% if o.payment_status == 'Paid' %}selected{% endif %}>Paid (verified)</option>
+</select>
+<button type="submit">Update payment</button>
+</form>
+<small>{{o.created_at}}</small>
+<form method="post" action="/admin/order/{{o.id}}/status">
+<select name="status">
+{% for s in ['New','Accepted','Preparing','Out for delivery','Delivered','Cancelled'] %}
+<option {% if o.status==s %}selected{% endif %}>{{s}}</option>
+{% endfor %}
+</select>
+<button type="submit">Update status</button>
+<span class="status">Cancelled</span>
+</form>
+</article>
+{% else %}
+<p>No cancelled orders.</p>
+{% endfor %}
+</main>
+</body>
+</html>

@@ -1,0 +1,81 @@
+<!doctype html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/static/style.css?v=3">
+<title>Vajra - Stock Management</title>
+</head>
+<body class="admin-page">
+<header>
+<span class="brand">Vajra • Stock Management</span>
+<a class="admin-link" href="/admin/logout">Log out</a>
+</header>
+<main>
+<a href="/admin">← Dashboard</a>
+<h1>Stock Management</h1>
+
+<section class="admin-panel">
+<h2>Add product</h2>
+<form method="post" action="/admin/product" class="add-form" enctype="multipart/form-data">
+<input name="name" placeholder="Product name" required>
+<input name="category" placeholder="Category" required>
+<input name="price" type="number" min="0" step=".01" placeholder="Price ₹" required>
+<input name="stock" type="number" min="0" step="1" value="0" placeholder="Stock quantity" required>
+<label class="upload-label">Upload image from gallery
+<input type="file" name="image_file" accept=".jpg,.jpeg,.png,.webp,image/*">
+</label>
+<input name="image" placeholder="Or paste image URL (optional)">
+<button>Add product</button>
+</form>
+</section>
+
+<h2>Stock Alerts</h2>
+<div class="admin-panel">
+{% set low = products|selectattr('stock', 'lt', 5)|list %}
+{% set out = products|selectattr('stock', 'equalto', 0)|list %}
+<p>⚠️ Low stock products: <strong>{{low|length}}</strong></p>
+<p>❌ Out of stock products: <strong>{{out|length}}</strong></p>
+{% for p in products if p.stock == 0 %}
+<p>❌ {{p.name}} — Out of stock</p>
+{% else %}
+{% for p in products if p.stock > 0 and p.stock < 5 %}
+<p>⚠️ {{p.name}} — Only {{p.stock}} left</p>
+{% endfor %}
+{% endfor %}
+</div>
+
+<h2>All Products & Stock</h2>
+<div class="admin-list">
+{% for p in products %}
+<div class="admin-row product-admin-row">
+<span>
+<strong>{{p.name}}</strong> — ₹{{'%.2f'|format(p.price)}}
+<small>({{p.category}} · Stock: {{p.stock}} · {{'Available' if p.active else 'Hidden'}})</small>
+</span>
+<div class="product-admin-actions">
+<details class="edit-product">
+<summary>Edit product / stock</summary>
+<form method="post" action="/admin/product/{{p.id}}/edit" enctype="multipart/form-data" class="edit-product-form">
+<input name="name" value="{{p.name}}" placeholder="Product name" required>
+<input name="category" value="{{p.category}}" placeholder="Category" required>
+<input name="price" type="number" min="0" step=".01" value="{{p.price}}" placeholder="Price" required>
+<input name="stock" type="number" min="0" step="1" value="{{p.stock}}" placeholder="Stock quantity" required>
+<input name="image" placeholder="New image URL (optional)">
+<label class="upload-label">Replace image from gallery
+<input type="file" name="image_file" accept=".jpg,.jpeg,.png,.webp,image/*">
+</label>
+<button type="submit">Save changes</button>
+</form>
+</details>
+<form method="post" action="/admin/product/{{p.id}}/toggle">
+<button class="secondary">{{'Hide' if p.active else 'Show'}}</button>
+</form>
+</div>
+</div>
+{% else %}
+<p>No products added yet.</p>
+{% endfor %}
+</div>
+</main>
+</body>
+</html>

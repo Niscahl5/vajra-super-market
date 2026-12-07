@@ -1,0 +1,52 @@
+<!doctype html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/static/style.css?v=3">
+<title>Vajra Admin Dashboard</title>
+</head>
+<body class="admin-page">
+<header>
+<span class="brand">Vajra • Admin</span>
+<a class="admin-link" href="/admin/logout">Log out</a>
+</header>
+<main>
+<h1>Shop Dashboard</h1>
+
+<section class="dashboard-stats">
+<div class="stat-card">
+<small>Total orders</small>
+<h2>{{stats.total_orders}}</h2>
+</div>
+<div class="stat-card">
+<small>New orders</small>
+<h2>{{stats.new_orders}}</h2>
+</div>
+<div class="stat-card">
+<small>Delivered orders</small>
+<h2>{{stats.delivered_orders}}</h2>
+</div>
+<div class="stat-card">
+<small>Delivered revenue</small>
+<h2>₹{{"%.2f"|format(stats.revenue)}}</h2>
+</div>
+</section>
+
+<h2>Management Sections</h2>
+
+<div class="dashboard-stats">
+<a href="/admin/stock" class="stat-card" style="text-decoration:none;color:inherit">
+<h2>📦 Stock Management</h2>
+<p>Manage products, prices, images and stock quantities.</p>
+<strong>Manage Stock →</strong>
+</a>
+
+<a href="/admin/orders" class="stat-card" style="text-decoration:none;color:inherit">
+<h2>🛒 Order Management</h2>
+<p>Manage customer orders, payment verification and delivery status.</p>
+<strong>Manage Orders →</strong>
+</a>
+</div>
+</main>
+</body>
+</html>

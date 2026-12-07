@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vajra Super Market | Groceries</title>
+<link rel="stylesheet" href="/static/style.css?v=3">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand-area">
+    <div class="brand-icon">V</div>
+    <div>
+      <span class="brand">VAJRA</span>
+      <small>SUPER MARKET</small>
+    </div>
+  </div>
+  <div class="language-switch">
+    <button type="button" onclick="setLanguage('en')">English</button>
+    <button type="button" onclick="setLanguage('kn')">ಕನ್ನಡ</button>
+  </div>
+  <div class="delivery-info">
+    <small>DELIVERING TO</small>
+    <strong>Your location <span>⌄</span></strong>
+  </div>
+  <a class="admin-link" href="/admin">Login</a>
+</header>
+
+<main>
+  <section class="welcome">
+    <p class="eyebrow">YOUR NEIGHBOURHOOD GROCERY STORE</p>
+    <h1>Groceries delivered<br><span>to your doorstep.</span></h1>
+    <p>Fresh essentials, everyday value.</p>
+  </section>
+
+  <section class="promo-banner">
+    <div>
+      <span class="promo-tag">VAJRA DAILY DEALS</span>
+      <h2>Everyday essentials<br>at great prices!</h2>
+      <p>Shop your daily favourites</p>
+    </div>
+    <div class="promo-art">🛍️🥬🍎</div>
+  </section>
+
+  <section class="shop-heading">
+    <div>
+      <h2>What are you looking for?</h2>
+      <p>Explore our grocery collection</p>
+    </div>
+  </section>
+
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="🔍 Search for rice, milk, fruits...">
+    <select id="category">
+      <option value="">All categories</option>
+      {% for p in products|map(attribute='category')|unique %}
+      <option value="{{p}}">{{p}}</option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div class="category-chips" id="category-chips">
+    <button type="button" class="category-chip active" data-category-filter="">All</button>
+    {% for p in products|map(attribute='category')|unique %}
+    <button type="button" class="category-chip" data-category-filter="{{p|e}}">{{p}}</button>
+    {% endfor %}
+  </div>
+
+  <section class="section-title">
+    <h2>Popular products</h2>
+    <span>Fresh picks for you</span>
+  </section>
+
+  <section id="products" class="products">
+    {% for p in products %}
+    <article class="product" data-name="{{p.name|lower}}" data-category="{{p.category}}">
+      <div class="product-image">
+        <img src="{{ p.image if p.image and p.image.startswith('http') else (url_for('static', filename=p.image) if p.image else 'https://placehold.co/600x400?text=Grocery') }}"
+             alt="{{p.name}}"
+             onerror="this.src='https://placehold.co/600x400?text=Grocery'">
+      </div>
+      <div class="product-info">
+        <small>{{p.category}}</small>
+        <h3>{{p.name}}</h3>
+        {% if p.stock == 0 %}
+        <p class="stock-label out-of-stock">Out of Stock</p>
+        {% elif p.stock < 5 %}
+        <p class="stock-label low-stock">Only {{p.stock}} left!</p>
+        {% else %}
+        <p class="stock-label in-stock">In Stock</p>
+        {% endif %}
+        <div class="product-bottom">
+          <strong>₹{{'%.2f'|format(p.price)}}</strong>
+          {% if p.stock > 0 %}
+          <button type="button" onclick='addToCart({{p.id}}, {{p.name|tojson}}, {{p.price}}, {{p.stock}})'>ADD +</button>
+          {% else %}
+          <button type="button" disabled>OUT OF STOCK</button>
+          {% endif %}
+        </div>
+      </div>
+    </article>
+    {% else %}
+    <p>No products available right now.</p>
+    {% endfor %}
+  </section>
+
+  <section class="checkout" id="cart">
+    <div class="cart-panel">
+      <h2>🛒 Your cart <span id="cart-count">0</span></h2>
+      <div id="cart-lines" class="cart-lines">Your cart is empty.</div>
+      <h3>Total: <span id="total">₹0.00</span></h3>
+    </div>
+
+    <form id="checkout" class="delivery-panel">
+      <h2>Delivery details</h2>
+      <input name="customer" placeholder="Your name" required>
+      <input name="phone" placeholder="Mobile number" inputmode="tel" required>
+      <textarea name="address" placeholder="Full delivery address" required></textarea>
+
+      <h3>Payment method</h3>
+      <label><input type="radio" name="payment_method" value="COD" checked> Cash on Delivery</label>
+      <label><input type="radio" name="payment_method" value="UPI"> UPI (Google Pay / PhonePe / Paytm)</label>
+      <p id="upi-info" hidden>UPI ID: <strong>9380312580-1@nyes</strong><br>Payment will be verified by the shop.</p>
+
+      <button type="submit">Place order →</button>
+      <p id="result" role="status"></p>
+    </form>
+  </section>
+</main>
+
+
+<section id="track-order" class="delivery-panel">
+  <h2>Track My Order</h2>
+  <p>Enter your order number and mobile number.</p>
+  <form id="track-form">
+    <input name="order_id" type="number" min="1" placeholder="Order number" required>
+    <input name="phone" type="tel" inputmode="tel" placeholder="Mobile number" required>
+    <button type="submit">Track Order</button>
+  </form>
+  <div id="tracking-result" role="status"></div>
+</section>
+
+<nav class="bottom-nav">
+  <a href="#">⌂<span>Home</span></a>
+  <a href="#products">▦<span>Categories</span></a>
+  <a href="#cart">🛒<span>Cart</span></a>
+</nav>
+
+<footer>© Vajra Super Market · Freshness at your doorstep</footer>
+<script src="/static/lang.js"></script>
+<script src="/static/app.js?v=7"></script>
+</body>
+</html>
